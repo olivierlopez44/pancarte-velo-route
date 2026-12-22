@@ -365,7 +365,7 @@ const REENTRY_MIN = 1500; // m
 function mergeWaypoints(crossings, signs, total, keepLimits=true, gaps=[]){
   const entries = [];
   const inside = new Map(); // nom -> distance de la dernière entrée sans sortie depuis
-  [...signs].sort((a,b) => a.dist-b.dist).forEach(s => {
+  signs.toSorted((a,b) => a.dist-b.dist).forEach(s => {
     const key = normName(s.name);
     if(!s.entry){ inside.delete(key); return; }
     // Doublon, ou nouvelle "entrée" peu après une entrée sans sortie entre les deux

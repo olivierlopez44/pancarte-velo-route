@@ -167,6 +167,16 @@ async function cdp(wsUrl){
     await evaluate(`keepLimitsInput.checked=false; keepLimitsInput.dispatchEvent(new Event('change'))`);
     assert(await evaluate(`waypoints.every(w => w.kind!=='limit')`), 'limites encore présentes');
 
+    // Après l'analyse, le résultat est amené à l'écran avec le focus
+    await sleep(1000);
+    assert(await evaluate(`document.activeElement===resultTitle && Math.abs(step4.getBoundingClientRect().top) < innerHeight/2`), 'résultat non visible après analyse');
+
+    // La page tient sur un téléphone étroit, sans défilement horizontal
+    await send('Emulation.setDeviceMetricsOverride', {width:360, height:740, deviceScaleFactor:1, mobile:true});
+    const width = await evaluate('document.documentElement.scrollWidth');
+    assert(width <= 360, `débordement horizontal à 360 px : ${width}`);
+    await send('Emulation.clearDeviceMetricsOverride');
+
     // --- 3. Overpass en panne : données enregistrées, puis choix laissé à l'utilisateur ---
     await evaluate(`window.osmDown = true`);
     await run('launchBtn');

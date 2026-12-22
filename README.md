@@ -21,8 +21,8 @@ La couverture OSM des panneaux varie selon les secteurs. Une pancarte manque ? [
 
 1. Ouvrir la version en ligne (GitHub Pages), ou `index.html` directement dans un navigateur. En local (`file://`), la carte utilise le fond OSM France : les serveurs de tuiles d'openstreetmap.org refusent les pages locales. Le sélecteur en haut à droite de la carte permet de changer de fond, dont CyclOSM, orienté vélo.
 2. Charger un fichier `.gpx` (trace `trkpt` ou itinéraire `rtept`). S'il contient plusieurs segments éloignés de plus de 100 m, le saut entre eux n'est pas compté dans les kilomètres.
-3. Choisir la méthode, le style des noms et la distance d'alerte, puis lancer l'analyse.
-4. Vérifier les pancartes sur la carte, puis télécharger le GPX enrichi, le CSV ou imprimer le roadbook.
+3. Choisir le style des noms et la distance d'alerte, puis lancer la recherche. La méthode se change dans les options avancées.
+4. Vérifier les pancartes sur la carte (un clic sur un panneau de la liste la centre dessus), puis télécharger le GPX enrichi, le CSV ou imprimer le roadbook.
 
 Le fichier exporté reprend tout le GPX d'origine (horodatages, waypoints existants, extensions), avec en plus les waypoints de pancarte (`sym` City (Small)), de limite estimée (`sym` Flag, Blue) et d'alerte (`sym` Danger Area). Chaque waypoint a une description `<desc>` qui précise le kilomètre et l'origine de la position.
 

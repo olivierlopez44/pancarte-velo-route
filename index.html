@@ -3,323 +3,304 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pancartes d'entrée de commune — GPX</title>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<meta name="text-scale" content="scale">
+<title>Pancartes vélo : les entrées de commune de ton GPX</title>
+<meta name="description" content="Repère les panneaux d'entrée d'agglomération le long d'un tracé GPX et ajoute-les au fichier pour ton compteur vélo.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#15181b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M8 20v12M24 20v12' stroke='%23777' stroke-width='3'/%3E%3Crect x='2' y='5' width='28' height='17' rx='2' fill='%23fff' stroke='%23c1121c' stroke-width='4'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400..900&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw==" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
-
+/* Couleurs de la signalisation routière française : panneau blanc à liseré rouge,
+   bleu des panneaux de direction, jaune des départementales. */
 :root{
-  --paper:#F5F1E7;
-  --paper-2:#EDE7D8;
-  --ink:#242A20;
-  --ink-soft:#5A5F51;
-  --trail:#B85A2A;
-  --trail-dark:#8F4520;
-  --forest:#3E5C43;
-  --contour:#D3CBB2;
-  --line:#CBC2A6;
-  --ok:#3E5C43;
-  --err:#A23E2E;
-  --warn:#C9922E;
+  color-scheme:light dark;
+  --fond:light-dark(#fff, #15181b);
+  --encre:light-dark(#16181a, #eef0f1);
+  --encre-2:light-dark(#54595e, #aeb4ba);
+  --trait:light-dark(#d3d7da, #3a4046);
+  --champ:light-dark(#8a9197, #7d858c);
+  --lien:light-dark(#0b4f9e, #8fc1ff);
+  --alerte:light-dark(#b10f19, #ff9a94);
+  --rouge:#c1121c;
+  --bleu:#0b4f9e;
+  --jaune:#ffc61a;
+  accent-color:var(--lien);
 }
-
 *{box-sizing:border-box;}
-html,body{margin:0;padding:0;}
-body{
-  background:var(--paper);
-  color:var(--ink);
-  font-family:'IBM Plex Mono',monospace;
-  min-height:100vh;
-  padding:32px 16px 60px;
-}
-
-.contours{
-  position:fixed; inset:0; z-index:0; pointer-events:none; opacity:0.5;
-}
-
-.wrap{
-  position:relative; z-index:1;
-  max-width:760px; margin:0 auto;
-}
-
-header{
-  margin-bottom:28px;
-  border-bottom:2px solid var(--ink);
-  padding-bottom:16px;
-}
-header .eyebrow{
-  font-family:'IBM Plex Mono',monospace;
-  font-size:11px; letter-spacing:.14em; text-transform:uppercase;
-  color:var(--trail); font-weight:600;
-}
-h1{
-  font-family:'Space Grotesk',sans-serif;
-  font-size:30px; font-weight:700; margin:6px 0 8px;
-  letter-spacing:-.01em;
-}
-header p{
-  color:var(--ink-soft); font-size:13.5px; line-height:1.5; margin:0; max-width:56ch;
-}
-
-.step{
-  background:var(--paper-2);
-  border:1px solid var(--line);
-  border-radius:2px;
-  padding:20px 22px;
-  margin-bottom:18px;
-  position:relative;
-}
-.step.disabled{opacity:.45; pointer-events:none;}
-.step-num{
-  font-family:'Space Grotesk',sans-serif;
-  position:absolute; top:-13px; left:18px;
-  background:var(--ink); color:var(--paper);
-  font-size:12px; font-weight:700;
-  padding:2px 9px; border-radius:2px; letter-spacing:.05em;
-}
-.step h2{
-  font-family:'Space Grotesk',sans-serif;
-  font-size:15px; margin:4px 0 12px; font-weight:600;
-}
-
-.dropzone{
-  display:block;
-  border:1.5px dashed var(--ink-soft);
-  border-radius:2px;
-  padding:22px;
-  text-align:center;
-  cursor:pointer;
-  transition:border-color .15s, background .15s;
-  font-size:13px;
-  color:var(--ink-soft);
-}
-.dropzone:hover, .dropzone.drag{
-  border-color:var(--trail); background:rgba(184,90,42,0.06); color:var(--ink);
-}
-.dropzone input{display:none;}
-.dropzone .fname{
-  color:var(--forest); font-weight:600; margin-top:4px;
-}
-
-#map{
-  height:320px; margin-top:14px; border:1px solid var(--line); border-radius:2px;
-  display:none;
-}
-
-.row{display:flex; align-items:flex-end; gap:14px; flex-wrap:wrap;}
-label.field-label{font-size:12px; color:var(--ink-soft);}
-input[type=number]{
-  font-family:'IBM Plex Mono',monospace;
-  width:90px; padding:7px 9px; border:1px solid var(--line);
-  background:var(--paper); color:var(--ink); border-radius:2px; font-size:13px;
-}
-.estimate{font-size:12px; color:var(--ink-soft); margin-top:10px;}
-.estimate b{color:var(--ink);}
-
-button{
-  font-family:'Space Grotesk',sans-serif;
-  background:var(--trail); color:var(--paper);
-  border:none; padding:11px 20px; font-size:13.5px; font-weight:600;
-  border-radius:2px; cursor:pointer; letter-spacing:.01em;
-  transition:background .15s;
-}
-button:hover:not(:disabled){background:var(--trail-dark);}
-button:disabled{background:#B9B29A; cursor:not-allowed; color:#7A7563;}
-button.secondary{background:var(--forest);}
-button.secondary:hover:not(:disabled){background:#2C4630;}
-button.ghost{background:transparent; color:var(--err); border:1px solid var(--err);}
-button.ghost:hover:not(:disabled){background:rgba(162,62,46,0.08);}
-
-.progress-wrap{margin-top:16px;}
-.bar-track{
-  height:6px; background:var(--line); border-radius:3px; overflow:hidden;
-}
-.bar-fill{
-  height:100%; width:0%; background:var(--trail); transition:width .2s;
-}
-.progress-text{font-size:12px; color:var(--ink-soft); margin-top:8px; display:flex; justify-content:space-between; gap:10px;}
-.log{
-  margin-top:10px; font-size:11.5px; color:var(--ink-soft);
-  max-height:90px; overflow-y:auto; line-height:1.6;
-  border-top:1px solid var(--line); padding-top:8px;
-}
-
-.table-wrap{overflow-x:auto;}
-table{width:100%; border-collapse:collapse; margin-top:6px; font-size:12.5px;}
-th,td{text-align:left; padding:8px 6px; border-bottom:1px solid var(--line);}
-th{font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-soft); font-weight:600;}
-tbody tr{cursor:pointer;}
-tbody tr:hover{background:rgba(184,90,42,0.06);}
-td.km{color:var(--trail); font-weight:600; white-space:nowrap;}
-.empty-note{font-size:12.5px; color:var(--ink-soft); font-style:italic;}
-
-.result-actions{margin-top:16px; display:flex; gap:10px; align-items:center;}
-.badge{
-  display:inline-block; font-size:11px; padding:3px 8px; border-radius:20px;
-  background:var(--forest); color:var(--paper); font-weight:600;
-}
-.error-box{
-  background:rgba(162,62,46,0.08); border:1px solid var(--err); color:var(--err);
-  padding:10px 12px; border-radius:2px; font-size:12.5px; margin-top:10px;
-}
-footer{
-  margin-top:30px; font-size:11px; color:var(--ink-soft); line-height:1.6;
-  border-top:1px solid var(--line); padding-top:14px;
-}
-
-select{
-  font-family:'IBM Plex Mono',monospace;
-  padding:7px 9px; border:1px solid var(--line);
-  background:var(--paper); color:var(--ink); border-radius:2px; font-size:13px;
-  max-width:100%;
-}
-.params{display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:14px; margin-bottom:14px;}
-.params > div{display:flex; flex-direction:column; gap:4px;}
-.hint{font-size:11px; color:var(--ink-soft); line-height:1.45;}
-details.advanced{margin:4px 0 14px; font-size:12px;}
-details.advanced summary{cursor:pointer; color:var(--ink-soft);}
-details.advanced .params{margin-top:10px;}
 [hidden]{display:none !important;}
-.print-only{display:none;}
+.vh{position:absolute; inline-size:1px; block-size:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;}
+body{
+  margin:0; background:var(--fond); color:var(--encre);
+  font-family:Overpass, "Segoe UI", system-ui, sans-serif; line-height:1.5;
+}
+h1,h2,p{margin:0; text-wrap:pretty;}
+h1{font-size:clamp(2.25rem, 1.75rem + 2vw, 3rem); font-weight:800; line-height:1.05; letter-spacing:-.02em;}
+h2{font-size:1.375rem; font-weight:800; line-height:1.2; text-wrap:balance;}
+h2:focus, .erreur:focus{outline:none;} /* focus posé par le script, pas une commande */
+a{color:var(--lien);}
+:focus-visible{outline:3px solid var(--lien); outline-offset:3px;}
+.note{font-size:.9375rem; color:var(--encre-2);}
+
+/* ---------- Mise en page : commandes à gauche, carte toujours visible à droite ---------- */
+main{display:grid; grid-template-columns:minmax(0,1fr);}
+.bloc{display:grid; gap:1rem; padding:1.5rem max(1.25rem, env(safe-area-inset-left));}
+.intro{padding-block-start:2rem;}
+.bloc + .bloc{border-block-start:1px solid var(--trait);}
+#carte{block-size:min(22rem, 55dvh); position:relative; isolation:isolate; overflow:clip;}
+#carte > *{position:absolute; inset:0; inline-size:100%; block-size:100%;}
+@media (min-width:56em){
+  main{grid-template-columns:minmax(24rem, 32rem) minmax(0,1fr); grid-template-rows:repeat(4, auto) 1fr; min-block-size:100dvh;}
+  .bloc{grid-column:1; padding-inline:2rem;}
+  #carte{grid-column:2; grid-row:1 / -1; position:sticky; inset-block-start:0; block-size:100dvh;}
+}
+
+#step3{border:none; padding-block-start:0;}
+
+/* ---------- Commandes ---------- */
+button, input, select{font:inherit; color:inherit;}
+button{cursor:pointer; min-block-size:2.75rem; padding:.5rem 1rem; font-weight:700; border-radius:4px;}
+/* Panneau de direction : fond bleu, filet blanc en retrait du bord */
+.direction{color:#fff; background:var(--bleu); border:2px solid #fff; box-shadow:0 0 0 3px var(--bleu); margin:3px;}
+.direction:hover{background:#083f80; box-shadow:0 0 0 3px #083f80;}
+.simple{background:none; border:2px solid var(--champ);}
+.simple:hover{border-color:currentColor;}
+button:disabled{opacity:.5; cursor:default;}
+.actions{display:flex; flex-wrap:wrap; gap:.75rem; align-items:center;}
+
+.depot{
+  display:grid; justify-items:center; gap:.25rem; padding:1.5rem 1rem; text-align:center;
+  border:2px dashed var(--champ); border-radius:6px; cursor:pointer;
+}
+.depot strong{color:var(--lien); font-size:1.125rem; text-decoration:underline; text-underline-offset:.2em;}
+.depot:hover, .depot.drag{border-color:var(--lien); border-style:solid;}
+.depot:has(:focus-visible){outline:3px solid var(--lien); outline-offset:3px;}
+.depot span{overflow-wrap:anywhere;}
+
+.champs{display:grid; gap:1.25rem;}
+.champ{display:grid; gap:.25rem; justify-items:start;}
+.champ label{font-weight:700;}
+.champ small{font-size:.9375rem; line-height:1.4; color:var(--encre-2);}
+.champ input[type=number], select{
+  min-block-size:2.75rem; padding:.375rem .75rem; background:var(--fond);
+  border:2px solid var(--champ); border-radius:4px; max-inline-size:100%;
+}
+.champ input[type=number]{inline-size:7.5rem;}
+input:user-invalid{border-color:var(--alerte);}
+.coche{display:flex; gap:.625rem; align-items:center; min-block-size:2.75rem;}
+.coche input{inline-size:1.25rem; block-size:1.25rem; margin:0; flex:none;}
+details > summary{cursor:pointer; padding-block:.625rem; color:var(--lien); font-weight:700;}
+details[open] > summary{margin-block-end:.5rem;}
+
+.avance{display:flex; justify-content:space-between; gap:1rem;}
+progress{inline-size:100%; block-size:.75rem;}
+.log{max-block-size:12rem; overflow-y:auto; font-size:.9375rem; color:var(--encre-2);}
+.erreur{border:3px solid var(--alerte); border-radius:6px; padding:1rem; display:grid; gap:1rem;}
+#fileError{color:var(--alerte); font-weight:700;}
+
+/* ---------- Résultats ---------- */
+table{inline-size:100%; border-collapse:collapse;}
+th,td{text-align:start; vertical-align:top; padding:.75rem .75rem .75rem 0; border-block-end:1px solid var(--trait);}
+thead th{font-size:.9375rem; color:var(--encre-2); padding-block:0 .375rem;}
+th:last-child, td:last-child{padding-inline-end:0;}
+tbody th{font-weight:400; inline-size:100%;}
+tbody th small{display:block; margin-block-start:.375rem; font-size:.9375rem; color:var(--encre-2); overflow-wrap:anywhere;}
+.km{white-space:nowrap; font-variant-numeric:tabular-nums; padding-block-start:1.125rem;}
+td.km:first-child{font-size:1.125rem; font-weight:800;}
+/* Panneau EB10. Il reste blanc la nuit, comme les vrais. */
+.eb10{
+  color:#111; background:#fff; border:4px solid var(--rouge); border-radius:6px;
+  padding:.3125rem .75rem .125rem; font-weight:800; line-height:1.15; text-transform:uppercase; text-align:start;
+}
+.eb10.limite{border:2px dashed #54595e; font-weight:600;}
+.eb10:hover{background:#fdeceb;}
+.eb10.limite:hover{background:#eceef0;}
+
+/* ---------- Carte ---------- */
+.leaflet-container{font:inherit;}
+.leaflet-container .leaflet-control-attribution{font-size:.75rem;}
+@media (pointer:coarse){.leaflet-bar a{inline-size:44px !important; block-size:44px !important; line-height:44px !important;}}
+.leaflet-popup-content{font-size:.9375rem; line-height:1.4;}
+.leaflet-popup-content-wrapper, .leaflet-popup-tip{background:#fff; color:#16181a;}
+.leaflet-container a{color:#0b4f9e;}
+.borne{box-sizing:border-box; background:#fff; border:3px solid var(--rouge); border-radius:3px; box-shadow:0 0 0 1.5px #fff, 0 1px 4px 1px #0007;}
+.borne.limite{border:2px dashed #333;}
+.borne.alerte{background:var(--jaune); border:2px solid #222; border-radius:50%;}
+.decor{
+  --ciel-1:light-dark(#5fb0e6, #0c1a33); --ciel-2:light-dark(#d9eefa, #35486b);
+  --loin:light-dark(#8fb9a8, #26394a); --mi:light-dark(#7fae5a, #22352c); --pre:light-dark(#5f9440, #1a2b20);
+  --ble:light-dark(#e9c75a, #4a4526); --route:light-dark(#5d6266, #2a2e32); --mur:light-dark(#f3e7d3, #58606e); --toit:light-dark(#b5523a, #3b2f38);
+}
+
+footer{border-block-start:1px solid var(--trait); padding:1.25rem max(1.25rem, env(safe-area-inset-left)) 2rem;}
+footer p{max-inline-size:75ch;}
+footer p + p{margin-block-start:.5rem;}
+@media (min-width:56em){footer{padding-inline:2rem;}}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth;}}
 
 @media print{
-  body{background:#fff; padding:0;}
-  .contours, header .eyebrow, header p, #step1, #step2, #step3, .result-actions, footer, #map{display:none !important;}
-  header{border:none; margin-bottom:8px;}
-  .step{border:none; background:none; padding:0;}
-  .step-num{display:none;}
-  .print-only{display:block; font-size:13px; margin-bottom:10px;}
-  tbody tr:hover{background:none;}
-  th,td{padding:5px 6px;}
+  :root{color-scheme:light;}
+  main{display:block;}
+  main > :not(#step4), footer, #downloadArea{display:none !important;}
+  .bloc{padding:0; border:none !important;}
+  tr{break-inside:avoid;}
+  th,td{padding-block:.375rem;}
+  .km{padding-block-start:.75rem;}
+  .eb10{print-color-adjust:exact;}
 }
 </style>
 </head>
 <body>
 
-<svg class="contours" viewBox="0 0 1000 1000" preserveAspectRatio="none">
-  <g fill="none" stroke="#D3CBB2" stroke-width="1">
-    <path d="M-50,120 C 200,60 400,180 650,90 S 1050,140 1200,80"/>
-    <path d="M-50,220 C 220,150 420,260 680,180 S 1050,230 1200,170"/>
-    <path d="M-50,750 C 250,820 450,700 700,800 S 1000,730 1200,790"/>
-    <path d="M-50,850 C 230,900 470,810 720,880 S 1020,830 1200,870"/>
-  </g>
-</svg>
-
-<div class="wrap">
-  <header>
-    <div class="eyebrow">Outil GPX &middot; 100% navigateur</div>
-    <h1>Pancartes d'entrée de commune</h1>
-    <p>Repère les panneaux d'entrée d'agglomération le long d'un tracé GPX grâce à OpenStreetMap, et génère un nouveau fichier avec un waypoint "Entrée [Lieu]" à chaque pancarte. Là où aucun panneau n'est cartographié, la limite de commune sert d'estimation. Aucune installation : tout tourne dans cette page.</p>
-  </header>
-
-  <div class="step" id="step1">
-    <span class="step-num">1</span>
-    <h2>Charger le tracé</h2>
-    <label class="dropzone" id="dropzone">
-      <input type="file" id="fileInput" accept=".gpx">
-      <div id="dzText">Clique ou dépose un fichier .gpx ici</div>
+<main>
+  <section class="bloc intro" id="step1">
+    <h1>Pancartes vélo</h1>
+    <p>Repère les panneaux d'entrée de commune sur ton parcours et ajoute-les à ton GPX, avec une alerte avant chaque sprint.</p>
+    <label class="depot" id="dropzone">
+      <input class="vh" type="file" id="fileInput" accept=".gpx" aria-describedby="fileError">
+      <strong id="dzAction">Choisir un fichier GPX</strong>
+      <span class="note" id="dzText">ou dépose-le n'importe où sur la page</span>
     </label>
-    <div id="map"></div>
+    <p id="fileError" role="alert"></p>
+  </section>
+
+  <div id="carte">
+    <svg class="decor" id="decor" viewBox="0 0 800 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs><linearGradient id="ciel" x2="0" y2="1"><stop offset=".1" stop-color="var(--ciel-1)"/><stop offset=".6" stop-color="var(--ciel-2)"/></linearGradient></defs>
+      <path fill="url(#ciel)" d="M-900 0h2600v900h-2600z"/>
+      <path fill="var(--loin)" d="M-900 470Q-500 380-200 440T300 420T760 440T1200 400T1700 460V900H-900z"/>
+      <!-- village -->
+      <g fill="var(--mur)"><path d="M560 430h46v60h-46zM612 446h60v44h-60zM678 438h44v52h-44zM500 450h54v40h-54z"/></g>
+      <g fill="var(--toit)"><path d="M556 430l27-72 27 72zM606 446l14-20h44l14 20zM673 438l12-18h30l12 18zM494 450l14-20h38l14 20z"/></g>
+      <path fill="var(--mi)" d="M-900 520Q-300 440 150 480T900 474T1700 500V900H-900z"/>
+      <path fill="var(--ble)" d="M-900 580Q-200 500 330 508Q180 560 60 660Q-300 640-900 700z"/>
+      <path fill="var(--pre)" d="M-900 690Q-200 600 160 640L60 900H-900zM640 500Q1100 540 1700 560V900H760Q900 640 640 500z"/>
+      <!-- route -->
+      <path fill="var(--route)" d="M590 489Q632 522 572 575Q470 670 430 900H880Q850 680 706 590Q612 542 604 489z"/>
+      <path fill="none" stroke="#fff" stroke-width="9" stroke-dasharray="46 34" d="M655 900Q650 740 640 625"/>
+      <!-- panneau -->
+      <g transform="translate(-60)">
+        <path stroke="#80878d" stroke-width="13" d="M190 330V720M430 330V720"/>
+        <path stroke="#5f666c" stroke-width="4" d="M195 330V720M435 330V720"/>
+        <rect x="258" y="232" width="104" height="48" rx="6" fill="#ffc61a" stroke="#fff" stroke-width="5"/>
+        <text x="310" y="268" text-anchor="middle" font-size="32" font-weight="800" fill="#111">D 101</text>
+        <rect x="112" y="292" width="396" height="136" rx="14" fill="#fff"/>
+        <rect x="121" y="301" width="378" height="118" rx="9" fill="none" stroke="#c1121c" stroke-width="16"/>
+        <text x="310" y="385" text-anchor="middle" font-size="66" font-weight="800" fill="#111">COUËRON</text>
+      </g>
+    </svg>
+    <div id="map" role="region" aria-label="Carte du tracé" hidden></div>
   </div>
 
-  <div class="step disabled" id="step2">
-    <span class="step-num">2</span>
-    <h2>Paramètres</h2>
-    <div class="params">
-      <div>
-        <label class="field-label" for="methodSelect">Méthode</label>
-        <select id="methodSelect">
-          <option value="overpass">Rapide</option>
-          <option value="nominatim">Lente (point par point)</option>
-        </select>
-        <span class="hint" id="methodHint"></span>
-      </div>
-      <div>
-        <label class="field-label" for="styleSelect">Noms des waypoints</label>
-        <select id="styleSelect">
+  <form class="bloc" id="step2" aria-labelledby="titreReglages" hidden>
+    <h2 id="titreReglages">Réglages</h2>
+    <p class="note" id="estimate"></p>
+    <div class="champs">
+      <div class="champ">
+        <label for="styleSelect">Noms affichés sur le GPS</label>
+        <select id="styleSelect" name="style" aria-describedby="aideStyle">
           <option value="full">Complets</option>
-          <option value="compact">GPS compact</option>
+          <option value="compact">Compacts, 15 caractères</option>
         </select>
-        <span class="hint">Complets : « Entrée Saint-Herblain », « Limite Couëron ». Compact : « St-Herblain », « ~Coueron », sans accents ni emoji, 15 caractères max (Garmin, Wahoo).</span>
+        <small id="aideStyle">Complets : « Entrée Saint-Herblain ». Compacts : « St-Herblain », sans accents, pour les compteurs Garmin et Wahoo.</small>
       </div>
-      <div>
-        <label class="field-label" for="alertInput">Alerte avant pancarte (m)</label>
-        <input type="number" id="alertInput" value="500" min="0" max="5000" step="50">
-        <span class="hint">0 pour désactiver. Modifiable après l'analyse.</span>
-      </div>
-      <div id="stepField" hidden>
-        <label class="field-label" for="stepInput">Pas d'échantillonnage (m)</label>
-        <input type="number" id="stepInput" value="400" min="100" max="2000" step="50">
-        <span class="hint">Plus petit = passages courts mieux détectés, mais plus long.</span>
+      <div class="champ">
+        <label for="alertInput">Alerte avant la pancarte, en mètres</label>
+        <input type="number" id="alertInput" name="alerte" value="500" min="0" max="5000" step="any" required aria-describedby="aideAlerte">
+        <small id="aideAlerte">0 pour ne pas avoir d'alerte.</small>
       </div>
     </div>
-    <details class="advanced">
+    <details>
       <summary>Options avancées</summary>
-      <div class="params">
-        <div>
-          <label class="field-label"><input type="checkbox" id="keepLimitsInput" checked> Limites de commune sans pancarte</label>
-          <span class="hint">Ajoute une estimation (« Limite X ») quand aucun panneau n'est cartographié pour une commune traversée.</span>
+      <div class="champs">
+        <div class="champ">
+          <label for="methodSelect">Méthode</label>
+          <select id="methodSelect" name="methode" aria-describedby="methodHint">
+            <option value="overpass">Rapide</option>
+            <option value="nominatim">Lente (point par point)</option>
+          </select>
+          <small id="methodHint"></small>
         </div>
-        <div>
-          <label class="field-label" for="signDistInput">Distance panneau–tracé max (m)</label>
-          <input type="number" id="signDistInput" value="25" min="5" max="60" step="5">
-          <span class="hint">Un panneau OSM plus loin du tracé est ignoré.</span>
+        <div class="champ" id="stepField" hidden>
+          <label for="stepInput">Pas d'échantillonnage, en mètres</label>
+          <input type="number" id="stepInput" name="pas" value="400" min="100" max="2000" step="any" required aria-describedby="aidePas">
+          <small id="aidePas">Plus petit : passages courts mieux détectés, mais analyse plus longue.</small>
         </div>
-        <div>
-          <label class="field-label" for="minStayInput">Passage minimal (m)</label>
-          <input type="number" id="minStayInput" value="150" min="0" max="1000" step="10">
-          <span class="hint">Ignore les incursions plus courtes (route qui longe une limite).</span>
+        <div class="champ">
+          <div class="coche">
+            <input type="checkbox" id="keepLimitsInput" name="limites" checked aria-describedby="aideLimites">
+            <label for="keepLimitsInput">Garder les limites de commune</label>
+          </div>
+          <small id="aideLimites">Donne une position estimée quand aucune pancarte n'est cartographiée dans la commune.</small>
         </div>
-        <div>
-          <label class="field-label" for="levelInput">Niveau administratif OSM</label>
-          <input type="number" id="levelInput" value="8" min="2" max="11" step="1">
-          <span class="hint">8 = commune en France, Belgique, Suisse, Italie, Espagne… (méthode rapide).</span>
+        <div class="champ">
+          <label for="signDistInput">Distance maximale entre panneau et tracé, en mètres</label>
+          <input type="number" id="signDistInput" name="distance" value="25" min="5" max="60" step="any" required>
+        </div>
+        <div class="champ">
+          <label for="minStayInput">Passage minimal dans une commune, en mètres</label>
+          <input type="number" id="minStayInput" name="passage" value="150" min="0" max="1000" step="any" required aria-describedby="aidePassage">
+          <small id="aidePassage">Les passages plus courts sont ignorés (route qui longe une limite).</small>
+        </div>
+        <div class="champ">
+          <label for="levelInput">Niveau administratif OSM</label>
+          <input type="number" id="levelInput" name="niveau" value="8" min="2" max="11" step="1" required aria-describedby="aideNiveau">
+          <small id="aideNiveau">8 correspond aux communes en France, Belgique, Suisse, Italie et Espagne.</small>
         </div>
       </div>
     </details>
-    <div class="row">
-      <button id="launchBtn">Lancer l'analyse</button>
-      <button class="ghost" id="stopBtn" style="display:none;">Arrêter</button>
+    <div class="actions">
+      <button class="direction" type="submit" id="launchBtn">Chercher les pancartes</button>
+      <button class="simple" type="button" id="stopBtn" hidden>Arrêter</button>
     </div>
-    <div class="estimate" id="estimate"></div>
-  </div>
+  </form>
 
-  <div class="step disabled" id="step3">
-    <span class="step-num">3</span>
-    <h2>Progression</h2>
-    <div class="error-box" id="osmError" role="alert" hidden>
-      <div id="osmErrorText"></div>
-      <div class="row" style="margin-top:10px;">
-        <button id="retryBtn">Réessayer</button>
-        <button class="secondary" id="slowBtn">Continuer en méthode lente</button>
+  <section class="bloc" id="step3" aria-label="Analyse" hidden>
+    <div class="erreur" id="osmError" tabindex="-1" hidden>
+      <p id="osmErrorText"></p>
+      <div class="actions">
+        <button class="direction" type="button" id="retryBtn">Réessayer</button>
+        <button class="simple" type="button" id="slowBtn">Continuer en méthode lente</button>
       </div>
     </div>
-    <div class="progress-wrap">
-      <div class="bar-track"><div class="bar-fill" id="barFill"></div></div>
-      <div class="progress-text"><span id="progressLabel">En attente…</span><span id="progressPct">0%</span></div>
-      <div class="log" id="log"></div>
+    <div id="progressBox">
+      <div class="avance"><span id="progressLabel"></span><span id="progressPct"></span></div>
+      <progress id="bar" max="100" value="0" aria-labelledby="progressLabel"></progress>
     </div>
-  </div>
+    <details>
+      <summary>Détail de l'analyse</summary>
+      <div class="log" id="log" tabindex="0" role="region" aria-label="Journal de l'analyse"></div>
+    </details>
+  </section>
 
-  <div class="step disabled" id="step4">
-    <span class="step-num">4</span>
-    <h2>Résultat <span class="badge" id="countBadge" style="display:none;"></span></h2>
-    <div class="print-only" id="printTitle"></div>
-    <div id="resultsArea"><div class="empty-note">Les pancartes détectées apparaîtront ici.</div></div>
-    <div class="result-actions" id="downloadArea" style="display:none;">
-      <button class="secondary" id="downloadBtn">Télécharger le GPX enrichi</button>
-      <button class="secondary" id="csvBtn">CSV</button>
-      <button class="secondary" id="printBtn">Imprimer le roadbook</button>
+  <section class="bloc" id="step4" hidden>
+    <div>
+      <h2 id="resultTitle" tabindex="-1"></h2>
+      <p class="note" id="resultInfo"></p>
     </div>
-  </div>
+    <div class="actions" id="downloadArea" hidden>
+      <button class="direction" type="button" id="downloadBtn">Télécharger le GPX</button>
+      <button class="simple" type="button" id="csvBtn">Tableau CSV</button>
+      <button class="simple" type="button" id="printBtn">Imprimer</button>
+    </div>
+    <div id="resultsArea"></div>
+  </section>
+</main>
+<p class="vh" id="annonce" aria-live="polite"></p>
 
-  <footer>
-    Données © contributeurs OpenStreetMap. Méthode rapide : panneaux d'agglomération (<code>traffic_sign=city_limit</code>) et limites communales téléchargés en une requête via l'API Overpass, puis calcul local (précision ~1 m). Le sens entrée/sortie d'un panneau est déduit de son orientation, du côté de la route, ou de la position du centre du lieu. Méthode lente : limites de commune seulement, par géocodage inverse point par point via Nominatim (~1 requête/s) — proposée si Overpass ne répond pas.
-    Une pancarte manque ? <a href="https://wiki.openstreetmap.org/wiki/FR:Tag:traffic_sign%3Dcity_limit" target="_blank" rel="noopener">Ajoute-la dans OpenStreetMap</a> : elle sera prise en compte à la prochaine analyse.
-    Le fichier exporté conserve l'intégralité du GPX d'origine (horodatages, waypoints existants, extensions) ; seuls les waypoints ajoutés sont nouveaux.
-  </footer>
-</div>
+<footer class="note">
+  <details>
+    <summary>D'où viennent les positions ?</summary>
+    <p>Les pancartes sont les panneaux d'agglomération cartographiés dans OpenStreetMap, téléchargés via l'API Overpass. Le sens, entrée ou sortie, est déduit de l'orientation du panneau, du côté de la route ou de la position du centre du lieu. Sans panneau cartographié, la limite de commune sert d'estimation : la vraie pancarte est souvent plus loin, à l'entrée du bourg.</p>
+    <p>La méthode lente interroge Nominatim point par point et ne connaît que les limites de commune. Elle est proposée si Overpass ne répond pas.</p>
+    <p>Le GPX téléchargé garde tout le fichier d'origine : horodatages, waypoints et extensions.</p>
+  </details>
+  <p>Une pancarte manque ? <a href="https://wiki.openstreetmap.org/wiki/FR:Tag:traffic_sign%3Dcity_limit" target="_blank" rel="noopener">Ajoute-la dans OpenStreetMap</a>, elle sera prise en compte à la prochaine analyse. Données © contributeurs OpenStreetMap.</p>
+</footer>
 
 <script src="core.js"></script>
 <script>
@@ -338,7 +319,8 @@ const OVERPASS_URLS = [
 // Noms de symboles Garmin, reconnus par la plupart des applis
 const SYM = {sign:'City (Small)', limit:'Flag, Blue', alert:'Danger Area'};
 const GPX_TYPE = {sign:'Pancarte', limit:'Limite de commune', alert:'Alerte pancarte'};
-const COLORS = {sign:'#3E5C43', limit:'#4A6FA5', alert:'#C9922E'};
+// Repères de la carte : mini-panneau, limite en pointillés, pastille jaune d'alerte
+const MARKER = {sign:['borne',[24,16]], limit:['borne limite',[22,15]], alert:['borne alerte',[13,13]]};
 const METHOD_TEXT = {
   'orientation': "sens d'après l'orientation du panneau",
   'côté': "sens d'après le côté de la route",
@@ -348,7 +330,7 @@ const METHOD_TEXT = {
 
 let srcDoc = null, trkpts = [], cum = [], gaps = [], trackName = "Track", srcFileName = "track";
 let crossings = [], osmData = null, waypoints = [], finalGpxText = "";
-let running = false, stopRequested = false, currentAbort = null;
+let running = false, analysed = false, stopRequested = false, currentAbort = null;
 const geoCache = new Map();
 
 const $ = id => document.getElementById(id);
@@ -358,8 +340,8 @@ const methodSelect = $('methodSelect'), styleSelect = $('styleSelect');
 const stepInput = $('stepInput'), alertInput = $('alertInput'), minStayInput = $('minStayInput'), levelInput = $('levelInput');
 const keepLimitsInput = $('keepLimitsInput'), signDistInput = $('signDistInput');
 const estimate = $('estimate'), launchBtn = $('launchBtn'), stopBtn = $('stopBtn');
-const barFill = $('barFill'), progressLabel = $('progressLabel'), progressPct = $('progressPct'), logEl = $('log');
-const resultsArea = $('resultsArea'), downloadArea = $('downloadArea'), countBadge = $('countBadge');
+const bar = $('bar'), progressLabel = $('progressLabel'), progressPct = $('progressPct'), logEl = $('log');
+const resultsArea = $('resultsArea'), downloadArea = $('downloadArea'), resultTitle = $('resultTitle');
 
 // ---------- Préférences (mémorisées localement) ----------
 const PREF_FIELDS = {methodSelect, styleSelect, stepInput, alertInput, minStayInput, levelInput, keepLimitsInput, signDistInput};
@@ -383,8 +365,13 @@ Object.values(PREF_FIELDS).forEach(el => el.addEventListener('change', savePrefs
 // ---------- Carte ----------
 let map = null, trackLayer = null, markerLayer = null;
 function showTrackOnMap(){
-  if(typeof L === 'undefined') return; // Leaflet indisponible (hors ligne) : on se passe de la carte
-  $('map').style.display = 'block';
+  if(typeof L === 'undefined'){
+    // Leaflet encore en chargement : on réessaie à la fin. Indisponible (hors ligne) : on se passe de la carte.
+    if(document.readyState !== 'complete') window.addEventListener('load', () => { showTrackOnMap(); showMarkersOnMap(waypoints); }, {once:true});
+    return;
+  }
+  $('decor').style.display = 'none';
+  $('map').hidden = false;
   if(!map){
     map = L.map('map');
     const osmAttr = '&copy; <a href="https://www.openstreetmap.org/copyright">contributeurs OpenStreetMap</a>';
@@ -409,59 +396,67 @@ function showTrackOnMap(){
   markerLayer.clearLayers();
   const lines = [[]];
   trkpts.forEach(p => { if(p.gap) lines.push([]); lines[lines.length-1].push([p.lat,p.lon]); });
-  trackLayer = L.polyline(lines, {color:'#B85A2A', weight:4, opacity:.85}).addTo(map);
+  trackLayer = L.featureGroup([
+    L.polyline(lines, {color:'#fff', weight:8, opacity:.9}),
+    L.polyline(lines, {color:'#0b4f9e', weight:4.5}),
+  ]).addTo(map);
   map.fitBounds(trackLayer.getBounds(), {padding:[16,16]});
 }
 function showMarkersOnMap(list){
   if(!markerLayer) return;
   markerLayer.clearLayers();
   list.forEach(w=>{
-    w.marker = L.circleMarker([w.lat,w.lon], {
-      radius: w.kind==='alert' ? 5 : 7,
-      color: COLORS[w.kind], fillOpacity:.9, weight:2,
-      dashArray: w.kind==='limit' || w.certain===false ? '3 3' : null
+    const [className, iconSize] = MARKER[w.kind];
+    w.marker = L.marker([w.lat,w.lon], {
+      icon: L.divIcon({className, iconSize}), title:w.name, alt:w.name,
+      keyboard: w.kind!=='alert', zIndexOffset: w.kind==='alert' ? -1000 : 0
     }).bindPopup(`<b>${escapeHtml(w.name)}</b><br>${escapeHtml(w.desc)}` +
       (w.osmId ? `<br><a href="https://www.openstreetmap.org/node/${w.osmId}" target="_blank" rel="noopener">voir le panneau sur OSM</a>` : '')
     ).addTo(markerLayer);
   });
 }
 
-// ---------- Chargement du fichier ----------
-['dragover','dragenter'].forEach(ev => dropzone.addEventListener(ev, e=>{e.preventDefault(); dropzone.classList.add('drag');}));
-['dragleave','drop'].forEach(ev => dropzone.addEventListener(ev, e=>{e.preventDefault(); dropzone.classList.remove('drag');}));
-dropzone.addEventListener('drop', e=>{
-  if(e.dataTransfer.files.length){ handleFile(e.dataTransfer.files[0]); }
+// ---------- Chargement du fichier (dépôt accepté sur toute la page) ----------
+document.addEventListener('dragover', e => { e.preventDefault(); if(!running) dropzone.classList.add('drag'); });
+document.addEventListener('dragleave', e => { if(!e.relatedTarget) dropzone.classList.remove('drag'); });
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  dropzone.classList.remove('drag');
+  if(e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
 });
-fileInput.addEventListener('change', e=>{
-  if(e.target.files.length){ handleFile(e.target.files[0]); }
+fileInput.addEventListener('change', () => {
+  if(fileInput.files.length) handleFile(fileInput.files[0]);
 });
 
 function handleFile(file){
-  srcFileName = file.name.replace(/\.gpx$/i,'');
+  if(running) return;
   const reader = new FileReader();
   reader.onload = ev => {
+    fileInput.value = ''; // permet de recharger le même fichier après modification
     try{
-      parseGPX(ev.target.result);
-      dzText.innerHTML = `Fichier chargé : <span class="fname">${escapeHtml(file.name)}</span> — ${trkpts.length} points`;
-      step2.classList.remove('disabled');
-      resetResults();
-      updateEstimate();
-      showTrackOnMap();
+      parseGPX(ev.target.result, file.name.replace(/\.gpx$/i,''));
     }catch(err){
-      dzText.textContent = "Erreur de lecture : " + err.message;
-      step2.classList.add('disabled');
+      $('fileError').textContent = `${file.name} n'a pas pu être lu : ${err.message}.`;
+      return;
     }
+    $('fileError').textContent = '';
+    dzText.textContent = `${file.name}, ${km(totalDist(), 1)} km`;
+    $('dzAction').textContent = 'Changer de fichier';
+    step2.hidden = false;
+    resetResults();
+    updateEstimate();
+    showTrackOnMap();
   };
   reader.readAsText(file);
 }
 
-function parseGPX(text){
+function parseGPX(text, fileName=srcFileName){
   const doc = new DOMParser().parseFromString(text, "application/xml");
-  if(doc.getElementsByTagName('parsererror').length) throw new Error("fichier GPX invalide");
+  if(doc.getElementsByTagName('parsererror').length) throw new Error("ce n'est pas un fichier GPX valide");
   // Tracé (trkpt) en priorité, sinon itinéraire (rtept)
   let pts = Array.from(doc.getElementsByTagName('trkpt'));
   if(!pts.length) pts = Array.from(doc.getElementsByTagName('rtept'));
-  if(!pts.length) throw new Error("aucun point de tracé (trkpt / rtept) trouvé");
+  if(!pts.length) throw new Error("il ne contient aucun tracé");
   const segments = new Map(); // trkseg ou rte parent -> points
   pts.forEach(pt => {
     const p = {lat: parseFloat(pt.getAttribute('lat')), lon: parseFloat(pt.getAttribute('lon'))};
@@ -470,12 +465,13 @@ function parseGPX(text){
     segments.get(pt.parentNode).push(p);
   });
   const parsed = Core.joinSegments([...segments.values()]);
-  if(parsed.length < 2) throw new Error("pas assez de points valides");
+  if(parsed.length < 2) throw new Error("il faut au moins deux points valides");
 
   const root = doc.documentElement;
   const nameEl = childByTag(childByTag(root,'trk') || childByTag(root,'rte'), 'name')
               || childByTag(childByTag(root,'metadata'), 'name');
   srcDoc = doc;
+  srcFileName = fileName;
   trkpts = parsed;
   trackName = nameEl && nameEl.textContent.trim() ? nameEl.textContent.trim() : srcFileName;
   cum = Core.cumulativeDistances(trkpts);
@@ -492,20 +488,15 @@ const getStep = () => Math.max(MIN_STEP, parseFloat(stepInput.value) || 400);
 
 function updateEstimate(){
   const slow = methodSelect.value === 'nominatim';
-  $('stepField').hidden = !slow;
+  $('stepField').hidden = stepInput.disabled = !slow; // désactivé : un champ masqué ne doit pas bloquer l'envoi
   $('methodHint').textContent = slow
-    ? "Limites de commune seulement, via Nominatim tous les N mètres. Plusieurs minutes pour 100 km."
-    : "Pancartes cartographiées dans OSM + limites de commune, téléchargées en une fois. Quelques secondes.";
+    ? "Limites de commune seulement, relevées point par point. Plusieurs minutes pour 100 km."
+    : "Pancartes d'OpenStreetMap et limites de commune, téléchargées en une fois.";
   if(!cum.length) return;
   const total = totalDist();
-  let txt = `Distance totale : <b>${(total/1000).toFixed(1)} km</b> — `;
-  if(slow){
-    const nSamples = Math.ceil(total/getStep())+1;
-    txt += `~<b>${nSamples}</b> requêtes de base, estimation <b>~${Math.ceil(nSamples*REQ_INTERVAL/60000)} min</b> (+ affinage aux frontières détectées).`;
-  }else{
-    txt += `analyse rapide, en général <b>moins de 30 s</b>.`;
-  }
-  estimate.innerHTML = txt;
+  const minutes = Math.ceil((Math.ceil(total/getStep())+1)*REQ_INTERVAL/60000);
+  estimate.textContent = `${km(total, 1)} km à analyser, ` +
+    (slow ? `environ ${minutes} min en méthode lente.` : "en général moins d'une minute.");
 }
 stepInput.addEventListener('input', updateEstimate);
 methodSelect.addEventListener('change', updateEstimate);
@@ -596,12 +587,15 @@ async function communeAt(dist){
     return await reverseGeocode(pt.lat, pt.lon);
   }catch(e){
     if(e instanceof StopError) throw e;
-    logMsg(`⚠ erreur réseau à ${(dist/1000).toFixed(2)} km : ${e.message}`);
+    logMsg(`⚠ erreur réseau à ${km(dist)} km : ${e.message}`);
     return undefined; // inconnu (≠ null qui signifie "hors commune")
   }
 }
 
 // ---------- Utilitaires ----------
+function km(m, decimals=2){
+  return (m/1000).toLocaleString('fr', {minimumFractionDigits:decimals, maximumFractionDigits:decimals});
+}
 function logMsg(msg){
   const line = document.createElement('div');
   line.textContent = msg;
@@ -616,9 +610,10 @@ function formatDuration(sec){
   const m = Math.floor(sec/60), s = sec%60;
   return m ? `${m} min ${String(s).padStart(2,'0')} s` : `${s} s`;
 }
+// pct null : durée inconnue (attente d'un serveur)
 function setProgress(pct, label){
-  barFill.style.width = pct+"%";
-  progressPct.textContent = pct+"%";
+  if(pct===null) bar.removeAttribute('value'); else bar.value = pct;
+  progressPct.textContent = pct===null ? '' : pct+' %';
   if(label) progressLabel.textContent = label;
 }
 function download(text, type, filename){
@@ -632,7 +627,9 @@ function download(text, type, filename){
 }
 
 // ---------- Analyse ----------
-launchBtn.addEventListener('click', () => runAnalysis(methodSelect.value));
+step2.addEventListener('submit', e => { e.preventDefault(); runAnalysis(methodSelect.value); });
+// Un champ invalide dans les options repliées doit être visible pour que le navigateur l'indique
+step2.addEventListener('invalid', e => { const d = e.target.closest('details'); if(d) d.open = true; }, true);
 $('retryBtn').addEventListener('click', () => runAnalysis('overpass'));
 $('slowBtn').addEventListener('click', () => runAnalysis('nominatim'));
 stopBtn.addEventListener('click', ()=>{
@@ -643,12 +640,8 @@ stopBtn.addEventListener('click', ()=>{
 });
 
 function resetResults(){
-  crossings = []; osmData = null; waypoints = []; finalGpxText = "";
-  resultsArea.innerHTML = '<div class="empty-note">Les pancartes détectées apparaîtront ici.</div>';
-  downloadArea.style.display = "none";
-  countBadge.style.display = "none";
-  $('osmError').hidden = true;
-  step4.classList.add('disabled');
+  crossings = []; osmData = null; waypoints = []; finalGpxText = ""; analysed = false;
+  $('osmError').hidden = step3.hidden = step4.hidden = true;
   if(markerLayer) markerLayer.clearLayers();
 }
 
@@ -656,25 +649,25 @@ async function runAnalysis(method){
   if(running) return;
   running = true; stopRequested = false;
   launchBtn.disabled = true;
-  stopBtn.style.display = ''; stopBtn.disabled = false;
-  step1.classList.add('disabled');
-  step3.classList.remove('disabled');
   resetResults();
-  step4.classList.remove('disabled');
-  logEl.innerHTML = "";
-  resultsArea.innerHTML = '<div class="empty-note">Analyse en cours…</div>';
+  stopBtn.hidden = stopBtn.disabled = false;
+  stopBtn.focus(); // le bouton de lancement, désactivé, perdrait le focus
+  step1.inert = true;
+  step3.hidden = $('progressBox').hidden = false;
+  logEl.replaceChildren();
   setProgress(0, "Démarrage…");
 
   try{
     await analyse(method);
     setProgress(100, "Terminé");
+    analysed = true;
   }catch(e){
     if(e instanceof StopError){
       progressLabel.textContent = "Analyse interrompue — résultats partiels";
       logMsg("■ analyse interrompue par l'utilisateur");
     }else{
       const osm = e instanceof OsmError;
-      progressLabel.textContent = osm ? "Analyse impossible" : "Erreur : " + e.message;
+      setProgress(0, osm ? "Analyse impossible" : "Erreur : " + e.message);
       logMsg("✖ " + e.message);
       if(osm){
         $('osmErrorText').textContent = e.message;
@@ -684,9 +677,18 @@ async function runAnalysis(method){
   }finally{
     running = false;
     launchBtn.disabled = false;
-    stopBtn.style.display = 'none';
-    step1.classList.remove('disabled');
+    // On n'amène l'utilisateur au résultat que s'il n'est pas parti faire autre chose dans la page
+    const follow = [stopBtn, document.body].includes(document.activeElement);
+    stopBtn.hidden = true;
+    step1.inert = false;
     buildWaypoints();
+    $('progressBox').hidden = analysed || !$('osmError').hidden;
+    $('annonce').textContent = analysed ? resultTitle.textContent : progressLabel.textContent;
+    const target = !$('osmError').hidden ? $('osmError') : step4.hidden ? launchBtn : resultTitle;
+    if(follow){
+      target.focus({preventScroll:true});
+      if(target !== launchBtn) target.closest('.bloc').scrollIntoView();
+    }
   }
 }
 
@@ -695,11 +697,11 @@ async function analyse(method){
   const onCrossing = c => {
     crossings.push(c);
     // En méthode rapide, le calcul est instantané : le détail des limites brutes n'apporte rien
-    if(!osmData) logMsg(`→ limite de commune à ${(c.dist/1000).toFixed(2)} km : ${c.from} → ${c.to}`);
+    if(!osmData) logMsg(`→ limite de commune à ${km(c.dist)} km : ${c.from} → ${c.to}`);
   };
 
   if(method === 'overpass'){
-    setProgress(5, "Téléchargement des données OpenStreetMap…");
+    setProgress(null, "Téléchargement des données OpenStreetMap…");
     const data = await fetchOsm();
     if(data.communes.length || data.signs.length){
       const locate = Core.makeLocator(data.communes);
@@ -731,10 +733,10 @@ async function analyse(method){
   await Core.findCrossings(communeAt, total, getStep(), NOMINATIM_PRECISION, {
     onSample: (i, n, d, name) => {
       const remaining = (Date.now()-t0)/(i+1) * (n-i-1) / 1000;
-      setProgress(Math.round((i+1)/n*70), `Échantillonnage — ${(d/1000).toFixed(1)} / ${(total/1000).toFixed(1)} km · reste ~${formatDuration(remaining)}`);
-      if(name) logMsg(`${(d/1000).toFixed(2)} km — ${name}`);
+      setProgress(Math.round((i+1)/n*70), `${km(d,1)} sur ${km(total,1)} km, reste environ ${formatDuration(remaining)}`);
+      if(name) logMsg(`${km(d)} km : ${name}`);
     },
-    onTransition: (t, n) => setProgress(70 + Math.round(t/n*30), `Affinage — frontière ${t+1}/${n}`),
+    onTransition: (t, n) => setProgress(70 + Math.round(t/n*30), `Position précise de la limite ${t+1} sur ${n}`),
     onCrossing
   });
 }
@@ -756,18 +758,17 @@ function buildWaypoints(){
   const style = styleSelect.value;
   const total = totalDist();
   const minStay = Math.max(0, parseFloat(minStayInput.value) || 0);
-  const kept = Core.filterShortRuns([...crossings].sort((a,b)=>a.dist-b.dist), total, minStay);
+  const kept = Core.filterShortRuns(crossings.toSorted((a,b)=>a.dist-b.dist), total, minStay);
   // Sans données de panneaux (méthode lente), les limites de commune sont le seul résultat possible
   const keepLimits = keepLimitsInput.checked || !osmData;
   const main = Core.mergeWaypoints(kept, resolveSigns(), total, keepLimits, gaps).map(w => {
-    const km = (w.dist/1000).toFixed(2);
     if(w.kind==='limit'){
       const pt = pointAtDistance(w.dist);
       w.lat = pt.lat; w.lon = pt.lon;
-      w.desc = `km ${km} — limite de commune : ${w.label}` + (w.from ? ` (depuis ${w.from})` : '') +
+      w.desc = `km ${km(w.dist)} — limite de commune : ${w.label}` + (w.from ? ` (depuis ${w.from})` : '') +
                (osmData ? ", pas de pancarte cartographiée" : '');
     }else{
-      w.desc = `km ${km} — pancarte ${w.label} (OSM, ${METHOD_TEXT[w.method]})`;
+      w.desc = `km ${km(w.dist)} — pancarte ${w.label} (OSM, ${METHOD_TEXT[w.method]})`;
     }
     w.name = Core.waypointName(w.kind, w.label, style);
     return w;
@@ -782,9 +783,10 @@ function buildWaypoints(){
       if(!ahead) return; // pancarte au point de départ
       const d = w.dist - ahead;
       const pt = pointAtDistance(d);
+      w.alertAt = d;
       alerts.push({kind:'alert', dist:d, lat:pt.lat, lon:pt.lon, label:w.label,
         name: Core.waypointName('alert', w.label, style, ahead),
-        desc: `km ${(d/1000).toFixed(2)} — ${w.kind==='limit' ? 'limite de commune' : 'pancarte'} ${w.label} dans ${ahead} m`});
+        desc: `km ${km(d)} — ${w.kind==='limit' ? 'limite de commune' : 'pancarte'} ${w.label} dans ${ahead} m`});
     });
   }
   waypoints = [...main, ...alerts].sort((a,b) => a.dist-b.dist || (a.kind==='alert' ? -1 : 1));
@@ -794,53 +796,45 @@ function buildWaypoints(){
 function renderResults(){
   const nSigns = waypoints.filter(w => w.kind==='sign').length;
   const nLimits = waypoints.filter(w => w.kind==='limit').length;
-  const nAlerts = waypoints.filter(w => w.kind==='alert').length;
-  if(!nSigns && !nLimits){
-    resultsArea.innerHTML = crossings.length || osmData
-      ? '<div class="empty-note">Aucune pancarte ni limite de commune trouvée sur ce tracé.</div>'
-      : '<div class="empty-note">Les pancartes détectées apparaîtront ici.</div>';
-    countBadge.style.display = "none";
-    downloadArea.style.display = "none";
-    showMarkersOnMap([]);
+  const found = nSigns + nLimits > 0;
+  showMarkersOnMap(waypoints);
+  step4.hidden = !found && !analysed;
+  downloadArea.hidden = !found;
+  $('resultInfo').textContent = `${trackName}, ${km(totalDist(), 1)} km`;
+  if(!found){
+    resultTitle.textContent = 'Aucune pancarte ni limite de commune sur ce tracé';
+    resultsArea.replaceChildren();
     return;
   }
   const plural = (n, w) => `${n} ${w}${n>1?'s':''}`;
-  countBadge.style.display = "inline-block";
-  countBadge.textContent = [nSigns && plural(nSigns,'pancarte'), nLimits && plural(nLimits,'limite'), nAlerts && plural(nAlerts,'alerte')]
-    .filter(Boolean).join(' + ');
-  showMarkersOnMap(waypoints);
+  resultTitle.textContent = [nSigns && plural(nSigns,'pancarte'), nLimits && `${plural(nLimits,'limite')} de commune`]
+    .filter(Boolean).join(' et ');
 
-  $('printTitle').textContent = `${trackName} — ${(totalDist()/1000).toFixed(1)} km`;
-  const TYPE_LABEL = {sign:'🚩 pancarte', limit:'📍 limite', alert:'⚠ alerte'};
-  let html = '<div class="table-wrap"><table><thead><tr><th>Km</th><th>Type</th><th>Lieu</th><th>Nom GPS</th></tr></thead><tbody>';
+  const hasAlerts = waypoints.some(w => w.kind==='alert');
+  let html = `<table><caption class="vh">Pancartes dans l'ordre du parcours</caption><thead><tr><th scope="col">Km</th><th scope="col">Lieu</th>${hasAlerts ? '<th scope="col">Alerte</th>' : ''}</tr></thead><tbody>`;
   waypoints.forEach((w,i)=>{
-    const type = TYPE_LABEL[w.kind] + (w.certain===false ? ' <span title="sens deviné, à vérifier">(?)</span>' : '');
-    html += `<tr data-i="${i}" title="${escapeHtml(w.desc)}"><td class="km">${(w.dist/1000).toFixed(2)}</td><td>${type}</td><td>${escapeHtml(w.label)}</td><td>${escapeHtml(w.name)}</td></tr>`;
+    if(w.kind==='alert') return;
+    const notes = [
+      w.kind==='limit' && 'Limite de commune, position estimée',
+      w.certain===false && 'Sens entrée ou sortie à vérifier',
+      `Sur le GPS : ${w.name}`
+    ].filter(Boolean).map(n => `<small>${escapeHtml(n)}</small>`).join('');
+    html += `<tr data-i="${i}"><td class="km">${km(w.dist)}</td><th scope="row"><button type="button" class="eb10${w.kind==='limit' ? ' limite' : ''}"><span class="vh">Voir sur la carte : </span>${escapeHtml(w.label)}</button>${notes}</th>` +
+      (hasAlerts ? `<td class="km">${w.alertAt==null ? 'aucune' : km(w.alertAt)}</td>` : '') + '</tr>';
   });
-  html += '</tbody></table></div>';
-  if(osmData && nLimits){
-    html += `<div class="estimate">📍 Limite = estimation à la frontière de commune, faute de panneau cartographié dans OpenStreetMap. La vraie pancarte est souvent plus loin, à l'entrée du bourg.</div>`;
-  }else if(!osmData){
-    html += `<div class="estimate">Méthode lente : seules les limites de commune sont connues, pas les pancartes réelles.</div>`;
-  }
-  if(waypoints.some(w => w.certain===false)){
-    html += `<div class="estimate">(?) = sens entrée/sortie deviné par alternance, à vérifier sur la carte.</div>`;
-  }
+  html += '</tbody></table>';
   resultsArea.innerHTML = html;
-  resultsArea.querySelectorAll('tbody tr').forEach(tr=>{
-    tr.addEventListener('click', ()=>{
-      const w = waypoints[+tr.dataset.i];
-      if(map && w.marker){
-        map.setView([w.lat, w.lon], 16);
-        w.marker.openPopup();
-        $('map').scrollIntoView({behavior:'smooth', block:'center'});
-      }
-    });
-  });
 
   finalGpxText = buildGPX(waypoints);
-  downloadArea.style.display = "flex";
 }
+resultsArea.addEventListener('click', e => {
+  const button = e.target.closest('.eb10');
+  const w = button && waypoints[button.closest('tr').dataset.i];
+  if(!map || !w || !w.marker) return;
+  map.setView([w.lat, w.lon], 16);
+  w.marker.openPopup();
+  $('map').scrollIntoView({block:'nearest'});
+});
 
 // Ajoute les waypoints au GPX d'origine (tout le reste est conservé tel quel).
 function buildGPX(wpts){
