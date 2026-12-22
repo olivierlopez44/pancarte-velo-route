@@ -14,15 +14,34 @@ function haversine(a,b){
   return 2*R*Math.atan2(Math.sqrt(s), Math.sqrt(1-s));
 }
 
+const GAP_MIN = 100; // m : en dessous, simple pause d'enregistrement, le tracé est considéré continu
+// Met bout à bout les segments d'un GPX. Le premier point après un vrai saut est marqué `gap` :
+// le saut ne compte pas dans les distances et aucun panneau n'y est cherché.
+function joinSegments(segments){
+  const pts = [];
+  segments.forEach(seg => seg.forEach((p,i) => {
+    pts.push(i===0 && pts.length && haversine(pts[pts.length-1], p) > GAP_MIN ? {...p, gap:true} : p);
+  }));
+  return pts;
+}
+
 function cumulativeDistances(pts){
   const cum = [0];
-  for(let i=1;i<pts.length;i++) cum.push(cum[i-1] + haversine(pts[i-1], pts[i]));
+  for(let i=1;i<pts.length;i++) cum.push(cum[i-1] + (pts[i].gap ? 0 : haversine(pts[i-1], pts[i])));
   return cum;
+}
+
+// Portion continue (sans saut) qui contient le segment [i-1, i] : [points, distances cumulées].
+function legAt(pts, cum, i){
+  let a = i-1, b = i+1;
+  while(a>0 && !pts[a].gap) a--;
+  while(b<pts.length && !pts[b].gap) b++;
+  return [pts.slice(a,b), cum.slice(a,b)];
 }
 
 function pointAtDistance(pts, cum, target){
   const total = cum[cum.length-1];
-  if(target<=0) return pts[0];
+  if(target<=cum[0]) return pts[0];
   if(target>=total) return pts[pts.length-1];
   let lo=0, hi=cum.length-1;
   while(lo<hi){
@@ -68,6 +87,8 @@ function simplify(pts, tolerance){
 // Requête : toutes les limites admin_level donné à moins de `radius` m du tracé simplifié.
 // Avec opts.signs : aussi les panneaux d'agglomération proches du tracé, les routes qui les portent
 // (pour l'orientation forward/backward) et les lieux nommés (pour savoir de quel côté est le centre).
+// shortcut: les sauts entre segments sont aussi interrogés (données en trop, ignorées ensuite),
+// découper la requête par segment si des GPX aux étapes très éloignées deviennent lents.
 function buildOverpassQuery(pts, adminLevel=8, opts={}){
   const maxPoints = opts.maxPoints || 1500;
   let tol = 25, s = simplify(pts, tol);
@@ -192,7 +213,10 @@ function signName(tags){
 }
 
 // Réponse Overpass -> communes, panneaux (avec l'orientation de la route qui les porte) et lieux nommés.
+// Lève une erreur si la réponse est incomplète : Overpass signale un délai ou une mémoire dépassés
+// par un champ `remark`, avec un statut HTTP 200.
 function parseOverpass(json){
+  if(json.remark) throw new Error('réponse incomplète (' + json.remark + ')');
   const els = json.elements || [];
   const wayBearing = new Map();
   els.filter(e => e.type==='way' && Array.isArray(e.nodes) && Array.isArray(e.geometry)).forEach(w => {
@@ -221,6 +245,7 @@ function findSignPasses(pts, cum, signs, maxDist=25){
     const cand = [];
     for(let i=1;i<pts.length;i++){
       const a = pts[i-1], b = pts[i];
+      if(b.gap) continue;
       if(Math.min(a.lat,b.lat) > s.lat+dLat || Math.max(a.lat,b.lat) < s.lat-dLat ||
          Math.min(a.lon,b.lon) > s.lon+dLon || Math.max(a.lon,b.lon) < s.lon-dLon) continue;
       // Repère local centré sur le panneau (mètres)
@@ -230,7 +255,7 @@ function findSignPasses(pts, cum, signs, maxDist=25){
       const px = ax+t*dx, py = ay+t*dy, offset = Math.hypot(px,py);
       if(offset > maxDist) continue;
       const cross = dx*(-py) - dy*(-px); // < 0 : panneau à droite du sens de marche
-      cand.push({dist: cum[i-1] + t*(cum[i]-cum[i-1]), offset, side: offset<3 ? 0 : (cross<0 ? 1 : -1)});
+      cand.push({i, dist: cum[i-1] + t*(cum[i]-cum[i-1]), offset, side: offset<3 ? 0 : (cross<0 ? 1 : -1)});
     }
     cand.sort((p,q) => p.dist-q.dist);
     let cluster = [];
@@ -246,8 +271,9 @@ function findSignPasses(pts, cum, signs, maxDist=25){
     flush();
   }
   passes.forEach(p => {
-    p.heading = bearing(pointAtDistance(pts, cum, p.dist-15), pointAtDistance(pts, cum, p.dist+15));
-    const pt = pointAtDistance(pts, cum, p.dist);
+    const leg = legAt(pts, cum, p.i);
+    p.heading = bearing(pointAtDistance(...leg, p.dist-15), pointAtDistance(...leg, p.dist+15));
+    const pt = pointAtDistance(...leg, p.dist);
     p.lat = pt.lat; p.lon = pt.lon;
   });
   return passes.sort((a,b) => a.dist-b.dist);
@@ -304,9 +330,10 @@ function resolveSigns(passes, places, pts, cum, communeAt){
         if(d<bd){ bd = d; best = pl; }
       }
       // Se rapproche-t-on du centre après le panneau ? (fenêtre élargie si la route le contourne)
+      const leg = best && legAt(pts, cum, p.i);
       for(const w of best ? [150, 400] : []){
-        const before = haversine(pointAtDistance(pts, cum, p.dist-w), best);
-        const after = haversine(pointAtDistance(pts, cum, p.dist+w), best);
+        const before = haversine(pointAtDistance(...leg, p.dist-w), best);
+        const after = haversine(pointAtDistance(...leg, p.dist+w), best);
         if(Math.abs(after-before) > 20){ entry = after < before; method = 'centre'; break; }
       }
     }
@@ -334,14 +361,16 @@ function resolveSigns(passes, places, pts, cum, communeAt){
 const REENTRY_MIN = 1500; // m
 // Combine pancartes réelles (entrées) et limites de commune. Une limite est gardée comme
 // estimation seulement si aucune pancarte du même nom n'est trouvée dans ce tronçon de commune.
-function mergeWaypoints(crossings, signs, total, keepLimits=true){
+// gaps : distances des sauts entre segments (on n'« entre » pas dans la commune où un segment démarre).
+function mergeWaypoints(crossings, signs, total, keepLimits=true, gaps=[]){
   const entries = [];
   const inside = new Map(); // nom -> distance de la dernière entrée sans sortie depuis
   [...signs].sort((a,b) => a.dist-b.dist).forEach(s => {
     const key = normName(s.name);
     if(!s.entry){ inside.delete(key); return; }
     // Doublon, ou nouvelle "entrée" peu après une entrée sans sortie entre les deux
-    if(inside.has(key) && s.dist - inside.get(key) < REENTRY_MIN) return;
+    const prev = inside.get(key);
+    if(prev!=null && s.dist-prev < REENTRY_MIN && !gaps.some(g => g>=prev && g<=s.dist)) return;
     inside.set(key, s.dist);
     entries.push({kind:'sign', key, dist:s.dist, lat:s.lat, lon:s.lon, label:s.name,
                   method:s.method, certain:s.method!=='alternance', osmId:s.sign.id});
@@ -349,13 +378,21 @@ function mergeWaypoints(crossings, signs, total, keepLimits=true){
   const out = [...entries];
   if(keepLimits){
     crossings.forEach((c,i) => {
-      const end = i+1<crossings.length ? crossings[i+1].dist : total;
+      if(gaps.some(g => Math.abs(c.dist-g) <= 10)) return; // 10 m : précision de la méthode lente
+      const end = Math.min(i+1<crossings.length ? crossings[i+1].dist : total, ...gaps.filter(g => g>c.dist));
       const key = normName(c.to);
       if(entries.some(e => e.key===key && e.dist >= c.dist-100 && e.dist < end)) return;
       out.push({kind:'limit', dist:c.dist, label:c.to, from:c.from});
     });
   }
   return out.sort((a,b) => a.dist-b.dist);
+}
+
+// Distance réelle de l'alerte : raccourcie si le départ (ou la reprise après un saut) est plus proche.
+function alertDistance(dist, wanted, gaps=[]){
+  // +1 m : à la distance exacte du saut, on est encore à la fin du segment précédent
+  const start = Math.max(0, ...gaps.filter(g => g<dist).map(g => g+1));
+  return Math.max(0, Math.round(Math.min(wanted, dist-start)));
 }
 
 // ---------- Détection des frontières ----------
@@ -431,6 +468,7 @@ const COMPACT_MAX = 15; // limite des "course points" Garmin (champ FIT de 16 oc
 function abbreviate(name){
   return name
     .replace(/(^|[-\s])Saint(e?)(?=[-\s])/g, '$1St$2')
+    .replace(/^(La )?Chapelle(?=[-\s])/, 'Chap')
     .replace(/-sur-/g, '-s/')
     .replace(/-sous-/g, '-ss-');
 }
@@ -443,11 +481,12 @@ function formatDist(m){
   return m>=1000 && m%100===0 ? `${m/1000}km` : `${m}m`;
 }
 
-// Raccourcit en retirant d'abord les derniers morceaux ("St-Sebastien-s/Loire" -> "St-Sebastien").
+// Raccourcit en retirant d'abord les mots de liaison ("St-Mars-de-Coutais" -> "St-Mars-Coutais"),
+// puis les derniers morceaux ("St-Sebastien-s/Loire" -> "St-Sebastien"), sans finir sur "St".
 function shorten(name, max){
   if(name.length<=max) return name;
-  const parts = name.split('-');
-  while(parts.length>2 && parts.join('-').length>max) parts.pop();
+  const parts = name.replace(/[-\s](?:de|du|des|la|le|les|en|et)(?=[-\s])/g, '').split('-');
+  while(parts.length>2 && parts.join('-').length>max && !/^Ste?$/.test(parts[parts.length-2])) parts.pop();
   return parts.join('-').slice(0, max).replace(/[-\s]+$/,'');
 }
 
@@ -479,10 +518,10 @@ function toCSV(rows){
 }
 
 const PancarteCore = {
-  haversine, cumulativeDistances, pointAtDistance, simplify,
+  haversine, joinSegments, cumulativeDistances, pointAtDistance, simplify,
   buildOverpassQuery, assembleRings, communesFromOverpass, pointInRings, makeLocator,
   findCrossings, filterShortRuns,
-  bearing, angleDiff, parseDirection, normName, parseOverpass, findSignPasses, resolveSigns, mergeWaypoints,
+  bearing, angleDiff, parseDirection, normName, parseOverpass, findSignPasses, resolveSigns, mergeWaypoints, alertDistance,
   abbreviate, stripAccents, shorten, waypointName, COMPACT_MAX, toCSV
 };
 if(typeof module !== 'undefined' && module.exports) module.exports = PancarteCore;

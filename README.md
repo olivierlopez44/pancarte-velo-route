@@ -20,7 +20,7 @@ La couverture OSM des panneaux varie selon les secteurs. Une pancarte manque ? [
 ## Utilisation
 
 1. Ouvrir la version en ligne (GitHub Pages), ou `index.html` directement dans un navigateur. En local (`file://`), la carte utilise le fond OSM France : les serveurs de tuiles d'openstreetmap.org refusent les pages locales. Le sélecteur en haut à droite de la carte permet de changer de fond, dont CyclOSM, orienté vélo.
-2. Charger un fichier `.gpx` (trace `trkpt` ou itinéraire `rtept`).
+2. Charger un fichier `.gpx` (trace `trkpt` ou itinéraire `rtept`). S'il contient plusieurs segments éloignés de plus de 100 m, le saut entre eux n'est pas compté dans les kilomètres.
 3. Choisir la méthode, le style des noms et la distance d'alerte, puis lancer l'analyse.
 4. Vérifier les pancartes sur la carte, puis télécharger le GPX enrichi, le CSV ou imprimer le roadbook.
 
@@ -32,18 +32,19 @@ Le fichier exporté reprend tout le GPX d'origine (horodatages, waypoints exista
 |---|---|---|
 | Source | Panneaux et limites communales OSM via l'API [Overpass](https://wiki.openstreetmap.org/wiki/Overpass_API) | Géocodage inverse [Nominatim](https://nominatim.org/) |
 | Résultat | Pancartes réelles + limites estimées | Limites de commune seulement |
-| Durée pour 100 km | quelques secondes | ~5 min (1 requête/s) |
+| Durée pour 100 km | quelques secondes, parfois une minute ou plus si les serveurs sont chargés | ~5 min (1 requête/s) |
 | Précision | ~1 m, passages courts détectés | ~10 m, passages plus courts que le pas parfois ratés |
 
-La méthode rapide essaie plusieurs serveurs Overpass. Si aucun ne répond, l'outil passe automatiquement à la méthode lente.
+La méthode rapide essaie plusieurs serveurs Overpass. Si aucun ne répond, il reprend la dernière réponse enregistrée dans le navigateur pour ce même tracé. À défaut, l'outil propose de réessayer ou de continuer avec la méthode lente.
 
 ## Noms pour compteurs GPS
 
-Le style **GPS compact** produit des noms ASCII, abrégés (Saint → St, -sur- → -s/) et limités à 15 caractères, la limite des course points Garmin :
+Le style **GPS compact** produit des noms ASCII, abrégés (Saint → St, La Chapelle → Chap, -sur- → -s/, « de/du/des » retirés si le nom est trop long) et limités à 15 caractères, la limite des course points Garmin :
 
 | Complet | Compact |
 |---|---|
 | Entrée Saint-Sébastien-sur-Loire | St-Sebastien |
+| Entrée Saint-Mars-de-Coutais | St-Mars-Coutais |
 | Limite Couëron | ~Coueron |
 | ⚠ 500m avant : Couëron | 500m Coueron |
 

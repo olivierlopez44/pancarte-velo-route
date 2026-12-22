@@ -125,6 +125,35 @@ test('waypointName : noms complets et compacts GPS', () => {
   }
 });
 
+test('waypointName compact : mots de liaison retirés, « La Chapelle » abrégé', () => {
+  const sign = n => Core.waypointName('sign', n, 'compact'), alert = n => Core.waypointName('alert', n, 'compact', 500);
+  assert.equal(sign('Saint-Mars-de-Coutais'), 'St-Mars-Coutais');
+  assert.equal(sign('Saint-Aignan-de-Grand-Lieu'), 'St-Aignan-Grand');
+  assert.equal(sign('Le Champ de Foire'), 'Le Champ Foire');
+  assert.equal(sign('La Chapelle-sur-Erdre'), 'Chap-s/Erdre');
+  assert.equal(alert('La Chapelle-sur-Erdre'), '500m Chap-s/Erd');
+  assert.equal(alert('La Chapelle-Heulin'), '500m Chap-Heuli');
+  assert.equal(alert('La Chapelle-Saint-Sauveur'), '500m Chap-St-Sa');
+});
+
+test('joinSegments : un saut ne compte pas dans les distances, une courte pause si', () => {
+  const a = [{lat:47, lon:0}, {lat:47, lon:0.01}], b = [{lat:47, lon:0.5}, {lat:47, lon:0.51}];
+  const pts = Core.joinSegments([a, b]), cum = Core.cumulativeDistances(pts);
+  const len = Core.cumulativeDistances(a)[1];
+  assert.deepEqual(pts.map(p => !!p.gap), [false, false, true, false]);
+  assert.ok(Math.abs(cum[3] - 2*len) < 0.01, cum[3]);
+  assert.ok(Math.abs(Core.pointAtDistance(pts, cum, len+1).lon - 0.5) < 0.0001);
+  assert.ok(!Core.joinSegments([a, [{lat:47, lon:0.0105}]])[2].gap);
+});
+
+test('alertDistance : raccourcie près du départ ou après un saut', () => {
+  assert.equal(Core.alertDistance(2000, 500), 500);
+  assert.equal(Core.alertDistance(200, 500), 200);
+  assert.equal(Core.alertDistance(0, 500), 0);
+  assert.equal(Core.alertDistance(1301, 500, [1000]), 300);
+  assert.equal(Core.alertDistance(900, 500, [1000]), 500);
+});
+
 test('toCSV : séparateur ; , BOM et échappement', () => {
   const csv = Core.toCSV([
     {dist:1234, kind:'sign', label:'Saint-Herblain', name:'Entrée "X"', desc:'a;b', lat:47.2, lon:-1.6},

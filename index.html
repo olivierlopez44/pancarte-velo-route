@@ -288,6 +288,13 @@ details.advanced .params{margin-top:10px;}
   <div class="step disabled" id="step3">
     <span class="step-num">3</span>
     <h2>Progression</h2>
+    <div class="error-box" id="osmError" role="alert" hidden>
+      <div id="osmErrorText"></div>
+      <div class="row" style="margin-top:10px;">
+        <button id="retryBtn">Réessayer</button>
+        <button class="secondary" id="slowBtn">Continuer en méthode lente</button>
+      </div>
+    </div>
     <div class="progress-wrap">
       <div class="bar-track"><div class="bar-fill" id="barFill"></div></div>
       <div class="progress-text"><span id="progressLabel">En attente…</span><span id="progressPct">0%</span></div>
@@ -308,7 +315,7 @@ details.advanced .params{margin-top:10px;}
   </div>
 
   <footer>
-    Données © contributeurs OpenStreetMap. Méthode rapide : panneaux d'agglomération (<code>traffic_sign=city_limit</code>) et limites communales téléchargés en une requête via l'API Overpass, puis calcul local (précision ~1 m). Le sens entrée/sortie d'un panneau est déduit de son orientation, du côté de la route, ou de la position du centre du lieu. Méthode lente : limites de commune seulement, par géocodage inverse point par point via Nominatim (~1 requête/s) — utilisée automatiquement si Overpass ne répond pas.
+    Données © contributeurs OpenStreetMap. Méthode rapide : panneaux d'agglomération (<code>traffic_sign=city_limit</code>) et limites communales téléchargés en une requête via l'API Overpass, puis calcul local (précision ~1 m). Le sens entrée/sortie d'un panneau est déduit de son orientation, du côté de la route, ou de la position du centre du lieu. Méthode lente : limites de commune seulement, par géocodage inverse point par point via Nominatim (~1 requête/s) — proposée si Overpass ne répond pas.
     Une pancarte manque ? <a href="https://wiki.openstreetmap.org/wiki/FR:Tag:traffic_sign%3Dcity_limit" target="_blank" rel="noopener">Ajoute-la dans OpenStreetMap</a> : elle sera prise en compte à la prochaine analyse.
     Le fichier exporté conserve l'intégralité du GPX d'origine (horodatages, waypoints existants, extensions) ; seuls les waypoints ajoutés sont nouveaux.
   </footer>
@@ -339,7 +346,7 @@ const METHOD_TEXT = {
   'alternance': "sens deviné (alternance entrée/sortie) — à vérifier",
 };
 
-let srcDoc = null, trkpts = [], cum = [], trackName = "Track", srcFileName = "track";
+let srcDoc = null, trkpts = [], cum = [], gaps = [], trackName = "Track", srcFileName = "track";
 let crossings = [], osmData = null, waypoints = [], finalGpxText = "";
 let running = false, stopRequested = false, currentAbort = null;
 const geoCache = new Map();
@@ -400,7 +407,9 @@ function showTrackOnMap(){
   }
   if(trackLayer) trackLayer.remove();
   markerLayer.clearLayers();
-  trackLayer = L.polyline(trkpts.map(p=>[p.lat,p.lon]), {color:'#B85A2A', weight:4, opacity:.85}).addTo(map);
+  const lines = [[]];
+  trkpts.forEach(p => { if(p.gap) lines.push([]); lines[lines.length-1].push([p.lat,p.lon]); });
+  trackLayer = L.polyline(lines, {color:'#B85A2A', weight:4, opacity:.85}).addTo(map);
   map.fitBounds(trackLayer.getBounds(), {padding:[16,16]});
 }
 function showMarkersOnMap(list){
@@ -453,10 +462,14 @@ function parseGPX(text){
   let pts = Array.from(doc.getElementsByTagName('trkpt'));
   if(!pts.length) pts = Array.from(doc.getElementsByTagName('rtept'));
   if(!pts.length) throw new Error("aucun point de tracé (trkpt / rtept) trouvé");
-  const parsed = pts.map(pt => ({
-    lat: parseFloat(pt.getAttribute('lat')),
-    lon: parseFloat(pt.getAttribute('lon'))
-  })).filter(p => isFinite(p.lat) && isFinite(p.lon));
+  const segments = new Map(); // trkseg ou rte parent -> points
+  pts.forEach(pt => {
+    const p = {lat: parseFloat(pt.getAttribute('lat')), lon: parseFloat(pt.getAttribute('lon'))};
+    if(!isFinite(p.lat) || !isFinite(p.lon)) return;
+    if(!segments.has(pt.parentNode)) segments.set(pt.parentNode, []);
+    segments.get(pt.parentNode).push(p);
+  });
+  const parsed = Core.joinSegments([...segments.values()]);
   if(parsed.length < 2) throw new Error("pas assez de points valides");
 
   const root = doc.documentElement;
@@ -466,6 +479,7 @@ function parseGPX(text){
   trkpts = parsed;
   trackName = nameEl && nameEl.textContent.trim() ? nameEl.textContent.trim() : srcFileName;
   cum = Core.cumulativeDistances(trkpts);
+  gaps = cum.filter((_,i) => trkpts[i].gap);
 }
 function childByTag(parent, tag){
   if(!parent) return null;
@@ -500,9 +514,11 @@ updateEstimate();
 // ---------- Réseau ----------
 function sleep(ms){ return new Promise(r=>setTimeout(r,ms)); }
 class StopError extends Error {}
+class OsmError extends Error {} // méthode rapide impossible : à l'utilisateur de choisir la suite
+const OSM_CACHE_KEY = 'pancartes-osm';
 
 // Limites communales, panneaux et lieux le long du tracé via Overpass.
-// Renvoie null si aucun serveur ne répond.
+// Si aucun serveur ne répond, reprend la dernière réponse obtenue pour ce même tracé, sinon lève OsmError.
 async function fetchOsm(){
   const level = Math.round(parseFloat(levelInput.value)) || 8;
   // Rayon maximal pour les panneaux, pour pouvoir changer le réglage sans retélécharger
@@ -519,7 +535,10 @@ async function fetchOsm(){
       const resp = await fetch(url, {method:'POST', body:new URLSearchParams({data:query}), signal:ctrl.signal});
       if(!resp.ok) throw new Error('HTTP '+resp.status);
       const json = await resp.json();
-      return Core.parseOverpass(json);
+      const data = Core.parseOverpass(json);
+      // Quota de stockage dépassé (très long tracé) : tant pis pour le secours
+      try{ localStorage.setItem(OSM_CACHE_KEY, JSON.stringify({query, at:Date.now(), json})); }catch(e){}
+      return data;
     }catch(e){
       if(stopRequested) throw new StopError();
       logMsg(`⚠ ${host} : ${e.name==='AbortError' ? 'délai dépassé' : e.message}`);
@@ -528,7 +547,13 @@ async function fetchOsm(){
       currentAbort = null;
     }
   }
-  return null;
+  let cached = null;
+  try{ cached = JSON.parse(localStorage.getItem(OSM_CACHE_KEY)); }catch(e){}
+  if(cached && cached.query === query){
+    logMsg(`Serveurs indisponibles → données enregistrées le ${new Date(cached.at).toLocaleString('fr')}.`);
+    return Core.parseOverpass(cached.json);
+  }
+  throw new OsmError("Les serveurs de pancartes (Overpass) ne répondent pas ou sont saturés. Réessaie dans quelques minutes, ou continue avec la méthode lente : limites de commune seulement, sans les vraies pancartes.");
 }
 
 let lastRequestAt = 0;
@@ -607,7 +632,9 @@ function download(text, type, filename){
 }
 
 // ---------- Analyse ----------
-launchBtn.addEventListener('click', runAnalysis);
+launchBtn.addEventListener('click', () => runAnalysis(methodSelect.value));
+$('retryBtn').addEventListener('click', () => runAnalysis('overpass'));
+$('slowBtn').addEventListener('click', () => runAnalysis('nominatim'));
 stopBtn.addEventListener('click', ()=>{
   stopRequested = true;
   stopBtn.disabled = true;
@@ -620,11 +647,12 @@ function resetResults(){
   resultsArea.innerHTML = '<div class="empty-note">Les pancartes détectées apparaîtront ici.</div>';
   downloadArea.style.display = "none";
   countBadge.style.display = "none";
+  $('osmError').hidden = true;
   step4.classList.add('disabled');
   if(markerLayer) markerLayer.clearLayers();
 }
 
-async function runAnalysis(){
+async function runAnalysis(method){
   if(running) return;
   running = true; stopRequested = false;
   launchBtn.disabled = true;
@@ -638,16 +666,20 @@ async function runAnalysis(){
   setProgress(0, "Démarrage…");
 
   try{
-    await analyse();
+    await analyse(method);
     setProgress(100, "Terminé");
   }catch(e){
     if(e instanceof StopError){
       progressLabel.textContent = "Analyse interrompue — résultats partiels";
       logMsg("■ analyse interrompue par l'utilisateur");
     }else{
-      progressLabel.textContent = "Erreur : " + e.message;
+      const osm = e instanceof OsmError;
+      progressLabel.textContent = osm ? "Analyse impossible" : "Erreur : " + e.message;
       logMsg("✖ " + e.message);
-      console.error(e);
+      if(osm){
+        $('osmErrorText').textContent = e.message;
+        $('osmError').hidden = false;
+      }else console.error(e);
     }
   }finally{
     running = false;
@@ -658,21 +690,22 @@ async function runAnalysis(){
   }
 }
 
-async function analyse(){
+async function analyse(method){
   const total = totalDist();
   const onCrossing = c => {
     crossings.push(c);
     // En méthode rapide, le calcul est instantané : le détail des limites brutes n'apporte rien
-    if(methodSelect.value === 'nominatim' || !osmData) logMsg(`→ limite de commune à ${(c.dist/1000).toFixed(2)} km : ${c.from} → ${c.to}`);
+    if(!osmData) logMsg(`→ limite de commune à ${(c.dist/1000).toFixed(2)} km : ${c.from} → ${c.to}`);
   };
 
-  if(methodSelect.value === 'overpass'){
+  if(method === 'overpass'){
     setProgress(5, "Téléchargement des données OpenStreetMap…");
     const data = await fetchOsm();
-    if(data && data.communes.length){
+    if(data.communes.length || data.signs.length){
       const locate = Core.makeLocator(data.communes);
       osmData = {signs:data.signs, places:data.places, locate};
       logMsg(`${data.communes.length} commune${data.communes.length>1?'s':''} et ${data.signs.length} panneau${data.signs.length>1?'x':''} d'agglomération à proximité.`);
+      if(!data.communes.length) logMsg("⚠ Aucune limite communale trouvée : vérifie le niveau administratif OSM (options avancées).");
       setProgress(40, "Calcul des franchissements…");
       await sleep(0);
       await Core.findCrossings(d => locate(pointAtDistance(d)), total, LOCAL_STEP, LOCAL_PRECISION, {
@@ -690,7 +723,7 @@ async function analyse(){
       logMsg(`Panneaux sur le tracé : ${entries} entrée${entries>1?'s':''}, ${signs.length-entries} sortie${signs.length-entries>1?'s':''}.`);
       return;
     }
-    logMsg(data ? "Aucune limite communale trouvée → bascule sur la méthode lente." : "Overpass indisponible → bascule sur la méthode lente.");
+    throw new OsmError("Aucune pancarte ni limite communale trouvée. Vérifie le niveau administratif OSM (options avancées), ou continue avec la méthode lente.");
   }
 
   // Méthode lente : Nominatim point par point (limites de commune seulement)
@@ -726,7 +759,7 @@ function buildWaypoints(){
   const kept = Core.filterShortRuns([...crossings].sort((a,b)=>a.dist-b.dist), total, minStay);
   // Sans données de panneaux (méthode lente), les limites de commune sont le seul résultat possible
   const keepLimits = keepLimitsInput.checked || !osmData;
-  const main = Core.mergeWaypoints(kept, resolveSigns(), total, keepLimits).map(w => {
+  const main = Core.mergeWaypoints(kept, resolveSigns(), total, keepLimits, gaps).map(w => {
     const km = (w.dist/1000).toFixed(2);
     if(w.kind==='limit'){
       const pt = pointAtDistance(w.dist);
@@ -745,11 +778,13 @@ function buildWaypoints(){
   const alertDist = Math.max(0, Math.round(parseFloat(alertInput.value) || 0));
   if(alertDist > 0){
     main.forEach(w => {
-      const d = Math.max(0, w.dist - alertDist);
+      const ahead = Core.alertDistance(w.dist, alertDist, gaps);
+      if(!ahead) return; // pancarte au point de départ
+      const d = w.dist - ahead;
       const pt = pointAtDistance(d);
       alerts.push({kind:'alert', dist:d, lat:pt.lat, lon:pt.lon, label:w.label,
-        name: Core.waypointName('alert', w.label, style, alertDist),
-        desc: `km ${(d/1000).toFixed(2)} — ${w.kind==='limit' ? 'limite de commune' : 'pancarte'} ${w.label} dans ${Math.round(w.dist-d)} m`});
+        name: Core.waypointName('alert', w.label, style, ahead),
+        desc: `km ${(d/1000).toFixed(2)} — ${w.kind==='limit' ? 'limite de commune' : 'pancarte'} ${w.label} dans ${ahead} m`});
     });
   }
   waypoints = [...main, ...alerts].sort((a,b) => a.dist-b.dist || (a.kind==='alert' ? -1 : 1));

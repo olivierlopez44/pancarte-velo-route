@@ -150,6 +150,29 @@ test('mergeWaypoints : la pancarte remplace la limite de sa commune, doublons é
   assert.equal(Core.mergeWaypoints(crossings, [], 8000, false).length, 0);
 });
 
+test('parseOverpass : une réponse incomplète (remark) est une erreur', () => {
+  assert.throws(() => Core.parseOverpass({remark:'runtime error: Query timed out', elements:[]}), /incomplète.*timed out/);
+});
+
+test('saut entre deux segments : ni panneau fantôme, ni sens faussé, ni fausse limite', () => {
+  const at = x => ({lat:47, lon:x/M_PER_DEG_LON});
+  const pts = Core.joinSegments([[at(0), at(1000)], [at(9000), at(8000)]]); // le 2e segment roule vers l'ouest
+  const cum = Core.cumulativeDistances(pts), g = cum[2];
+  const place = {name:'B', key:Core.normName('B'), ...at(9500)};
+  const passes = Core.findSignPasses(pts, cum, [
+    sign(1, 5000, 0, {traffic_sign:'city_limit', name:'Fantome'}),
+    sign(2, 8995, 0, {traffic_sign:'city_limit', name:'B'}),
+  ], 25);
+  assert.deepEqual(passes.map(p => p.sign.id), [2]);
+  assert.ok(Math.abs(passes[0].heading - 270) < 1, passes[0].heading);
+  assert.equal(Core.resolveSigns(passes, [place], pts, cum)[0].entry, false); // on s'éloigne de B
+
+  const crossings = [{dist:g+0.5, from:'A', to:'C'}, {dist:g+500, from:'C', to:'D'}];
+  assert.deepEqual(Core.mergeWaypoints(crossings, [], cum[3], true, [g]).map(w => w.label), ['D']);
+  const s = dist => ({dist, name:'A', entry:true, method:'centre', lat:0, lon:0, sign:{id:dist}});
+  assert.equal(Core.mergeWaypoints([], [s(g-200), s(g+200)], cum[3], true, [g]).length, 2);
+});
+
 // Données réelles figées (itinéraire OSRM + réponse Overpass, sud de Nantes) : non-régression
 test('parcours réel Bouguenais → Les Sorinières', async () => {
   const dir = path.join(__dirname, 'fixtures');

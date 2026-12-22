@@ -1,5 +1,6 @@
 // Test de bout en bout dans un vrai navigateur (Chrome/Edge headless, via le protocole DevTools).
-// Charge test/fixtures/nantes-coueron.gpx, lance l'analyse rapide (Overpass réel) et vérifie le GPX produit.
+// Charge test/fixtures/nantes-coueron.gpx, lance l'analyse rapide (Overpass réel, méthode lente s'il est
+// indisponible) et vérifie le GPX produit. Les scénarios suivants utilisent une réponse Overpass figée.
 // Usage : node test/e2e.js [dossier-captures]
 const http = require('node:http');
 const fs = require('node:fs');
@@ -84,15 +85,19 @@ async function cdp(wsUrl){
     // Charge un GPX et lance l'analyse rapide ; renvoie les waypoints produits
     const {root} = await send('DOM.getDocument');
     const {nodeId} = await send('DOM.querySelector', {nodeId:root.nodeId, selector:'#fileInput'});
-    async function loadAndRun(file){
+    async function run(button){
+      await evaluate(`document.getElementById('${button}').click()`);
+      await sleep(200);
+      for(let i=0;i<1800 && (await evaluate('running')); i++) await sleep(100);
+    }
+    async function loadAndRun(file, live){
       await evaluate(`trkpts = []`);
       await send('DOM.setFileInputFiles', {nodeId, files:[file]});
       for(let i=0;i<50 && !(await evaluate('trkpts.length>0')); i++) await sleep(100);
       console.log('\n=== ' + (await evaluate('dzText.textContent')));
       const t0 = Date.now();
-      await evaluate(`document.getElementById('launchBtn').click()`);
-      await sleep(200);
-      for(let i=0;i<1800 && (await evaluate('running')); i++) await sleep(100);
+      await run('launchBtn');
+      if(live && !(await evaluate(`$('osmError').hidden`))) await run('slowBtn');
       console.log(`Analyse : ${Date.now()-t0} ms — ${await evaluate('progressLabel.textContent')}`);
       console.log('Journal :\n  ' + (await evaluate(`[...logEl.children].map(e=>e.textContent).join('\\n  ')`)));
       const w = await evaluate(`waypoints.map(w => ({kind:w.kind, label:w.label, name:w.name, km:+(w.dist/1000).toFixed(2), certain:w.certain}))`);
@@ -101,7 +106,7 @@ async function cdp(wsUrl){
     }
 
     // --- 1. Nantes → Couëron : conservation du GPX d'origine, noms compacts, CSV ---
-    let w = await loadAndRun(FIXTURE);
+    let w = await loadAndRun(FIXTURE, true);
     const main = w.filter(x => x.kind!=='alert'), alerts = w.filter(x => x.kind==='alert');
     assert(main.some(x => x.label==='Saint-Herblain') && main.some(x => x.label==='Couëron'), 'Saint-Herblain / Couëron attendus');
     assert(alerts.length === main.length, 'une alerte par pancarte attendue');
@@ -143,7 +148,10 @@ async function cdp(wsUrl){
     await evaluate(`styleSelect.value='full'; styleSelect.dispatchEvent(new Event('change'));
                     alertInput.value='500'; alertInput.dispatchEvent(new Event('input'));`);
 
-    // --- 2. Sud-Loire : vraies pancartes OSM ---
+    // --- 2. Sud-Loire : vraies pancartes OSM (réponse figée) ---
+    await evaluate(`fetch('/test/fixtures/sud-loire.overpass.json').then(r => r.text()).then(t => {
+      window.fetch = async () => window.osmDown ? new Response('', {status:504}) : new Response(t);
+    })`);
     w = await loadAndRun(path.join(__dirname, 'fixtures', 'sud-loire.gpx'));
     const signLabels = w.filter(x => x.kind==='sign').map(x => x.label);
     for(const l of ['Bouaye', 'Saint-Aignan-de-Grand-Lieu', 'Pont-Saint-Martin', 'Les Sorinières']){
@@ -158,6 +166,22 @@ async function cdp(wsUrl){
     // Sans les limites estimées, il ne reste que les pancartes (et leurs alertes)
     await evaluate(`keepLimitsInput.checked=false; keepLimitsInput.dispatchEvent(new Event('change'))`);
     assert(await evaluate(`waypoints.every(w => w.kind!=='limit')`), 'limites encore présentes');
+
+    // --- 3. Overpass en panne : données enregistrées, puis choix laissé à l'utilisateur ---
+    await evaluate(`window.osmDown = true`);
+    await run('launchBtn');
+    assert(await evaluate(`$('osmError').hidden && waypoints.some(w => w.kind==='sign')`), 'données enregistrées non reprises');
+    await evaluate(`localStorage.removeItem('pancartes-osm')`);
+    await run('launchBtn');
+    assert(await evaluate(`!$('osmError').hidden && waypoints.length===0`), 'choix Réessayer / Méthode lente attendu');
+    await evaluate(`window.osmDown = false`);
+    await run('retryBtn');
+    assert(await evaluate(`$('osmError').hidden && waypoints.some(w => w.kind==='sign')`), 'Réessayer sans effet');
+
+    // --- 4. GPX en deux traces éloignées ---
+    await evaluate(`parseGPX('<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg><trkpt lat="47" lon="0"/><trkpt lat="47" lon="0.01"/></trkseg></trk>' +
+      '<trk><trkseg><trkpt lat="47" lon="0.5"/><trkpt lat="47" lon="0.51"/></trkseg></trk></gpx>'); showTrackOnMap()`);
+    assert(await evaluate('gaps.length===1 && totalDist()<1600'), 'saut entre traces compté dans la distance');
 
     assert(!(await evaluate('launchBtn.disabled')), 'bouton Lancer resté désactivé');
     assert(errors.length === 0, 'erreurs JavaScript : ' + errors.join(' / '));
